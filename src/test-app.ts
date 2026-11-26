@@ -1,6 +1,7 @@
 // Simple test to verify the application is working
 import { db } from './lib/db'
 import { useHabitStore } from './stores/habitStore'
+import { getToday } from './utils/dateUtils'
 
 // Test database operations
 async function testDatabase() {
@@ -12,7 +13,7 @@ async function testDatabase() {
     console.log('✓ Added habit:', habitId)
     
     // Add a completion
-    const today = new Date().toISOString().split('T')[0]
+    const today = getToday()
     const completionId = await db.addCompletion(habitId, today)
     console.log('✓ Added completion:', completionId)
     
@@ -29,7 +30,8 @@ async function testDatabase() {
     console.log('✓ Updated habit')
     
     // Clean up
-    await db.deleteHabit(habitId)
+    await db.softDeleteHabit(habitId)
+    await db.deleteHabitPermanently(habitId)
     console.log('✓ Cleaned up test data')
     
     console.log('✓ All database tests passed!')

@@ -5,7 +5,7 @@ import {
   getStreakBadgeColor,
   getStreakEmoji,
 } from '../utils/streakUtils';
-import { Habit, Completion } from '../utils/dateUtils';
+import { Habit, Completion, addLocalDays } from '../utils/dateUtils';
 
 describe('streakUtils - calculateHabitStreak', () => {
   const habit: Habit = {
@@ -117,15 +117,13 @@ describe('streakUtils - calculateHabitStreak', () => {
   it('should calculate long streaks correctly', () => {
     const completions: Completion[] = [];
     for (let i = 0; i < 30; i++) {
-      const date = new Date('2025-01-15');
-      date.setDate(date.getDate() - i);
       completions.push({
         id: String(i),
         habitId: 'h1',
-        date: date.toISOString().split('T')[0],
+        date: addLocalDays('2025-01-30', -i),
       });
     }
-    const result = calculateHabitStreak(habit, completions, '2025-01-15');
+    const result = calculateHabitStreak(habit, completions, '2025-01-30');
     expect(result).toBe(30);
   });
 });

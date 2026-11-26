@@ -1,8 +1,10 @@
 import React, { useState } from "react";
+import { ArchiveRestore, RotateCcw, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { useHabitStore } from "../stores/habitStore";
-import { Habit } from "../utils/dateUtils";
+import { Habit, formatLocalDate } from "../utils/dateUtils";
+import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
-import { RotateCcw, Trash2 } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,147 +14,129 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { format, parseISO } from "date-fns";
 
 const DeletedHabitsManager: React.FC = () => {
   const { habits, restoreHabit, deleteHabitPermanently } = useHabitStore();
-  const [expandedHabitId, setExpandedHabitId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Habit | null>(null);
+  const deletedHabits = habits.filter((habit) => habit.isDeleted);
 
-  // Filter to get only deleted habits
-  const deletedHabits = habits.filter(habit => habit.isDeleted);
-
-  const handleRestoreHabit = (id: string) => {
-    restoreHabit(id);
+  const handleRestore = (habit: Habit) => {
+    void restoreHabit(habit.id);
+    toast.success(`"${habit.name}" restored`);
   };
 
-  const handlePermanentDelete = (id: string) => {
-    deleteHabitPermanently(id);
-  };
-
-  const toggleExpand = (id: string) => {
-    setExpandedHabitId(expandedHabitId === id ? null : id);
+  const handlePermanentDelete = () => {
+    if (!deleteTarget) return;
+    void deleteHabitPermanently(deleteTarget.id);
+    toast.success(`"${deleteTarget.name}" permanently deleted`);
+    setDeleteTarget(null);
   };
 
   return (
-    <div className="bg-card rounded-lg p-6 shadow-sm border border-border">
-      <h2 className="text-xl font-semibold text-foreground mb-6">
-        Deleted Habits Management
-      </h2>
+    <div className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="flex items-center gap-2 text-base font-semibold text-foreground">
+            <ArchiveRestore className="h-4 w-4 text-muted-foreground" />
+            Deleted habits
+          </h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Restore a habit or remove its history for good.
+          </p>
+        </div>
+        <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] tabular-nums text-muted-foreground">
+          {deletedHabits.length}
+        </span>
+      </div>
 
-      {deletedHabits.length > 0 ? (
-        <div className="space-y-4">
+      {deletedHabits.length === 0 ? (
+        <div className="mt-4 rounded-xl border border-dashed border-border px-4 py-8 text-center">
+          <p className="text-xs text-muted-foreground">
+            Nothing deleted. Habits you remove from Overview land here.
+          </p>
+        </div>
+      ) : (
+        <div className="mt-4 space-y-2">
           {deletedHabits.map((habit) => (
             <div
               key={habit.id}
-              className="flex flex-col p-4 rounded-lg border border-border hover:bg-secondary/30 transition-colors"
-              style={{
-                borderLeft: habit.color
-                  ? `4px solid ${habit.color}`
-                  : "4px solid #3B82F6",
-              }}
+              className="flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
             >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2 font-medium text-foreground">
-                  <div
-                    className="w-3 h-3 rounded-full"
-                    style={{ backgroundColor: habit.color || "#3B82F6" }}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full opacity-70"
+                    style={{
+                      backgroundColor: habit.color || "#3B82F6",
+                    }}
                   />
-                  <span>{habit.name}</span>
-                  {habit.isTemporary && (
-                    <span className="text-xs bg-yellow-100 text-yellow-800 px-2 py-1 rounded-full">
-                      Temporary
-                    </span>
-                  )}
+                  <p className="truncate text-sm font-medium text-foreground">
+                    {habit.name}
+                  </p>
                 </div>
-                <div className="flex space-x-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleRestoreHabit(habit.id)}
-                  >
-                    <RotateCcw className="h-4 w-4 mr-2" />
-                    Restore
-                  </Button>
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <Button variant="outline" size="sm">
-                        <Trash2 className="h-4 w-4 mr-2 text-destructive" />
-                        <span className="text-destructive">Delete Permanently</span>
-                      </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          This action cannot be undone. This will permanently delete "{habit.name}" 
-                          and all of its tracked history from all records, including analytics and calendar.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction
-                          onClick={() => handlePermanentDelete(habit.id)}
-                          className="bg-destructive hover:bg-destructive/90"
-                        >
-                          Confirm Permanent Delete
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                </div>
+                <p className="mt-0.5 text-[10px] text-muted-foreground">
+                  {habit.deletedAt
+                    ? `Deleted ${format(new Date(habit.deletedAt), "MMM d, yyyy")}`
+                    : "Deleted"}
+                  {habit.isTemporary && habit.endDate
+                    ? ` • was ending ${formatLocalDate(habit.endDate, "MMM d, yyyy")}`
+                    : ""}
+                </p>
               </div>
-
-              {expandedHabitId === habit.id && (
-                <div className="mt-4 text-sm text-muted-foreground">
-                  {habit.description && (
-                    <div className="mb-2">
-                      <strong>Description:</strong> {habit.description}
-                    </div>
-                  )}
-                  {habit.daysOfWeek && habit.daysOfWeek.length > 0 && (
-                    <div className="mb-2">
-                      <strong>Active days:</strong>{" "}
-                      {habit.daysOfWeek
-                        .map(
-                          (day) =>
-                            ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][day]
-                        )
-                        .join(", ")}
-                    </div>
-                  )}
-                  {habit.isTemporary && habit.endDate && (
-                    <div className="mb-2">
-                      <strong>Was set to end on:</strong>{" "}
-                      {format(parseISO(habit.endDate), "MMM d, yyyy")}
-                    </div>
-                  )}
-                  {habit.deletedAt && (
-                    <div>
-                      <strong>Deleted on:</strong>{" "}
-                      {format(parseISO(habit.deletedAt), "MMM d, yyyy 'at' h:mm a")}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <Button
-                variant="ghost"
-                size="sm"
-                className="mt-2 w-fit"
-                onClick={() => toggleExpand(habit.id)}
-              >
-                {expandedHabitId === habit.id ? "Show Less" : "Show More Details"}
-              </Button>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => handleRestore(habit)}
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Restore
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-[11px] text-muted-foreground hover:text-rose-500"
+                  onClick={() => setDeleteTarget(habit)}
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Delete
+                </Button>
+              </div>
             </div>
           ))}
         </div>
-      ) : (
-        <div className="text-center py-8 text-muted-foreground">
-          <p>No deleted habits to manage.</p>
-        </div>
       )}
+
+      <AlertDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete permanently?</AlertDialogTitle>
+            <AlertDialogDescription>
+              "{deleteTarget?.name}" and all of its completion history will be
+              removed from the database, analytics, and linked goals. This
+              cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handlePermanentDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Delete permanently
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

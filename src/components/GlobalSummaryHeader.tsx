@@ -18,25 +18,29 @@ const GlobalSummaryHeader: React.FC = () => {
   const perfectDays = getPerfectDaysCount();
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
       <GlobalSummaryCard
-        label="Active Habits Today"
+        label="Active Habits"
         value={activeHabits}
+        hint="due today"
         type="activeHabits"
       />
       <GlobalSummaryCard
         label="Completed Today"
-        value={`${completedToday} / ${activeHabits}`}
+        value={`${completedToday}/${activeHabits}`}
+        hint={activeHabits > 0 ? "habits checked off" : "nothing due yet"}
         type="completedToday"
       />
       <GlobalSummaryCard
         label="Completion Rate"
         value={`${completionRate}%`}
+        hint="of today's habits"
         type="completionRate"
       />
       <GlobalSummaryCard
         label="Perfect Days"
         value={perfectDays}
+        hint="all habits completed"
         type="perfectDays"
       />
     </div>

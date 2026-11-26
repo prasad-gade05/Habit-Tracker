@@ -1,84 +1,115 @@
-import { format, subDays, isSameDay, parseISO, addDays } from "date-fns";
-import { Habit, Completion, isHabitActiveOnDate } from "./dateUtils";
+import {
+  Habit,
+  Completion,
+  addLocalDays,
+  diffDays,
+  getToday,
+  isHabitActiveOnDateString,
+  isHabitExpiredOnDate,
+  isHabitPausedOnDate,
+  toStoredLocalDate,
+} from "./dateUtils";
 
 export interface HabitWithStreak extends Habit {
   currentStreak: number;
   isCompletedToday: boolean;
 }
 
+const getCompletedDates = (
+  habitId: string,
+  completions: Completion[]
+): Set<string> =>
+  new Set(
+    completions
+      .filter((completion) => completion.habitId === habitId)
+      .map((completion) => completion.date)
+  );
+
+/**
+ * Current streak for a habit, measured in completed scheduled days.
+ *
+ * An unfinished today does not break the streak until the day is over.
+ * Non-scheduled days are skipped rather than counted or treated as misses.
+ */
 export const calculateHabitStreak = (
   habit: Habit,
   completions: Completion[],
-  currentDate: string = format(new Date(), "yyyy-MM-dd")
+  currentDate: string = getToday()
 ): number => {
-  const habitCompletions = completions
-    .filter((completion) => completion.habitId === habit.id)
-    .sort((a, b) => b.date.localeCompare(a.date));
+  if (habit.isDeleted) return 0;
+  if (isHabitPausedOnDate(habit, currentDate)) return 0;
+  if (isHabitExpiredOnDate(habit, currentDate)) return 0;
 
+  const completedDates = getCompletedDates(habit.id, completions);
+  const createdDate = toStoredLocalDate(habit.createdAt);
+  let cursor = currentDate;
   let streak = 0;
-  let checkDate = parseISO(currentDate);
+  let firstDay = true;
 
-  // Check if habit is active today
-  const isHabitActiveToday = isHabitActiveOnDate(habit, checkDate);
+  for (let checked = 0; checked < 365; checked++) {
+    if (createdDate && cursor < createdDate) break;
 
-  // If habit is not active today, we don't count it in the streak calculation
-  if (!isHabitActiveToday) {
-    return 0;
-  }
-
-  // Check if today is completed
-  const todayCompleted = habitCompletions.some(
-    (completion) => completion.date === currentDate
-  );
-
-  // If today is not completed but habit is active today, start checking from yesterday
-  if (!todayCompleted) {
-    checkDate = subDays(checkDate, 1);
-  }
-
-  // Count consecutive days with completions or inactive days
-  let daysChecked = 0;
-  while (daysChecked < 365) {
-    // Max 365 days to prevent infinite loops
-    // Check if habit is active on this day
-    const isActiveOnDate = isHabitActiveOnDate(habit, checkDate);
-
-    if (isActiveOnDate) {
-      const dateString = format(checkDate, "yyyy-MM-dd");
-      const dayCompleted = habitCompletions.some(
-        (completion) => completion.date === dateString
-      );
-
-      if (dayCompleted) {
-        streak++;
-      } else {
-        // If habit is active but not completed, break the streak
-        // unless we're at the start and haven't completed yet
-        if (todayCompleted || dateString !== currentDate) {
-          break;
-        }
+    if (isHabitActiveOnDateString(habit, cursor)) {
+      if (completedDates.has(cursor)) {
+        streak += 1;
+      } else if (!firstDay) {
+        break;
       }
-    } else {
-      // For inactive days, we don't count them in the streak
-      // This maintains the current behavior where inactive days don't affect streaks
     }
 
-    // Move to the previous day
-    checkDate = subDays(checkDate, 1);
-    daysChecked++;
+    firstDay = false;
+    cursor = addLocalDays(cursor, -1);
   }
 
   return streak;
 };
 
+/** Longest run of completed scheduled days in the habit's recorded history. */
+export const calculateBestHabitStreak = (
+  habit: Habit,
+  completions: Completion[],
+  currentDate: string = getToday()
+): number => {
+  if (habit.isDeleted) return 0;
+
+  const completedDates = getCompletedDates(habit.id, completions);
+  if (completedDates.size === 0) return 0;
+
+  const createdDate = toStoredLocalDate(habit.createdAt);
+  const earliestCompletion = [...completedDates].sort()[0];
+  const earliest = createdDate
+    ? createdDate < earliestCompletion
+      ? createdDate
+      : earliestCompletion
+    : earliestCompletion;
+
+  const lookbackLimit = addLocalDays(currentDate, -1825);
+  const startDate = earliest < lookbackLimit ? lookbackLimit : earliest;
+  const totalDays = diffDays(currentDate, startDate);
+  if (totalDays < 0) return 0;
+
+  let best = 0;
+  let current = 0;
+
+  for (let offset = 0; offset <= totalDays; offset++) {
+    const date = addLocalDays(startDate, offset);
+    if (!isHabitActiveOnDateString(habit, date)) continue;
+    if (completedDates.has(date)) {
+      current += 1;
+      best = Math.max(best, current);
+    } else {
+      current = 0;
+    }
+  }
+
+  return best;
+};
+
 export const isHabitCompletedToday = (
   habitId: string,
   completions: Completion[],
-  currentDate: string = format(new Date(), "yyyy-MM-dd")
+  currentDate: string = getToday()
 ): boolean => {
-  // This function should be called in a context where habits are available
-  // For now, we'll assume the habit is active and just check if there's a completion
-  // The proper implementation should be in the habit store
   return completions.some(
     (completion) =>
       completion.habitId === habitId && completion.date === currentDate

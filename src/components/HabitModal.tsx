@@ -1,17 +1,24 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
+import { CalendarClock, PauseCircle, Repeat } from "lucide-react";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { useHabitStore } from "../stores/habitStore";
-import ColorPicker from "./ColorPicker";
 import { Checkbox } from "@/components/ui/checkbox";
-import { addDays, format, parseISO, differenceInDays } from "date-fns";
+import ColorPicker from "./ColorPicker";
+import {
+  addLocalDays,
+  diffDays,
+  formatLocalDate,
+  getToday,
+} from "../utils/dateUtils";
 
 interface HabitModalProps {
   open: boolean;
@@ -21,7 +28,7 @@ interface HabitModalProps {
     name: string;
     description?: string;
     color?: string;
-    daysOfWeek?: number[]; // Array of day numbers (0-6) where 0 is Sunday
+    daysOfWeek?: number[];
     isTemporary?: boolean;
     durationDays?: number;
     endDate?: string;
@@ -41,12 +48,23 @@ interface HabitModalProps {
   ) => void;
 }
 
+const DAYS = [
+  { id: 0, short: "Sun", long: "Sunday" },
+  { id: 1, short: "Mon", long: "Monday" },
+  { id: 2, short: "Tue", long: "Tuesday" },
+  { id: 3, short: "Wed", long: "Wednesday" },
+  { id: 4, short: "Thu", long: "Thursday" },
+  { id: 5, short: "Fri", long: "Friday" },
+  { id: 6, short: "Sat", long: "Saturday" },
+];
+
 const HabitModal: React.FC<HabitModalProps> = ({
   open,
   onOpenChange,
   habit,
   onConfirm,
 }) => {
+  const today = getToday();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [color, setColor] = useState("#3B82F6");
@@ -58,275 +76,261 @@ const HabitModal: React.FC<HabitModalProps> = ({
   const [isPaused, setIsPaused] = useState(false);
   const [pauseDays, setPauseDays] = useState(7);
 
-  const daysOfWeek = [
-    { id: 0, name: "Sunday" },
-    { id: 1, name: "Monday" },
-    { id: 2, name: "Tuesday" },
-    { id: 3, name: "Wednesday" },
-    { id: 4, name: "Thursday" },
-    { id: 5, name: "Friday" },
-    { id: 6, name: "Saturday" },
-  ];
-
   useEffect(() => {
-    if (open) {
-      setName(habit?.name || "");
-      setDescription(habit?.description || "");
-      setColor(habit?.color || "#3B82F6");
-      setError("");
+    if (!open) return;
 
-      // Handle day-specific settings
-      if (habit?.daysOfWeek && habit.daysOfWeek.length > 0) {
-        setIsDaySpecific(true);
-        setSelectedDays(habit.daysOfWeek);
-      } else {
-        setIsDaySpecific(false);
-        setSelectedDays([]);
-      }
+    setName(habit?.name || "");
+    setDescription(habit?.description || "");
+    setColor(habit?.color || "#3B82F6");
+    setError("");
 
-      // Handle temporary habit settings
-      setIsTemporary(habit?.isTemporary || false);
-      setDurationDays(habit?.durationDays || 7);
-
-      // Handle paused habit settings
-      setIsPaused(habit?.isPaused || false);
-      // Calculate pause days from existing pausedUntil date
-      if (habit?.isPaused && habit?.pausedUntil) {
-        try {
-          const pauseEndDate = parseISO(habit.pausedUntil);
-          const today = new Date();
-          const diffDays = differenceInDays(pauseEndDate, today);
-          // Ensure we have a positive number of days
-          setPauseDays(Math.max(1, diffDays));
-        } catch (e) {
-          // If there's an error parsing the date, use default
-          setPauseDays(7);
-        }
-      } else {
-        setPauseDays(7); // Default to 7 days pause
-      }
+    if (habit?.daysOfWeek && habit.daysOfWeek.length > 0) {
+      setIsDaySpecific(true);
+      setSelectedDays(habit.daysOfWeek);
+    } else {
+      setIsDaySpecific(false);
+      setSelectedDays([]);
     }
-  }, [open, habit]);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+    setIsTemporary(habit?.isTemporary || false);
+    if (habit?.durationDays) {
+      setDurationDays(Math.max(1, habit.durationDays));
+    } else if (habit?.endDate) {
+      setDurationDays(Math.max(1, diffDays(habit.endDate, today) + 1));
+    } else {
+      setDurationDays(7);
+    }
+
+    setIsPaused(habit?.isPaused || false);
+    if (habit?.isPaused && habit.pausedUntil) {
+      setPauseDays(Math.max(1, diffDays(habit.pausedUntil, today)));
+    } else {
+      setPauseDays(7);
+    }
+  }, [open, habit, today]);
+
+  const endPreview = addLocalDays(today, Math.max(1, durationDays) - 1);
+  const pausePreview = addLocalDays(today, Math.max(1, pauseDays));
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
 
     if (!name.trim()) {
-      setError("Habit name is required");
+      setError("Habit name is required.");
       return;
     }
-
-    // If day-specific is enabled but no days are selected, show an error
     if (isDaySpecific && selectedDays.length === 0) {
-      setError("Please select at least one day for this habit");
+      setError("Pick at least one day for this habit.");
       return;
     }
 
-    // Calculate endDate for temporary habits
-    let endDate: string | undefined;
-    if (isTemporary) {
-      const today = new Date();
-      const end = addDays(today, durationDays);
-      endDate = format(end, "yyyy-MM-dd");
-    }
-
-    // Calculate pausedUntil for paused habits
-    let pausedUntil: string | undefined;
-    if (isPaused) {
-      const today = new Date();
-      const pausedEnd = addDays(today, pauseDays);
-      pausedUntil = format(pausedEnd, "yyyy-MM-dd");
-    }
-
-    // Pass days array only if day-specific is enabled and days are selected
     const daysToSave =
       isDaySpecific && selectedDays.length > 0 ? selectedDays : undefined;
 
     onConfirm(
-      name,
-      description,
+      name.trim(),
+      description.trim() || undefined,
       color,
       daysToSave,
       isTemporary,
-      isTemporary ? durationDays : undefined,
-      endDate,
+      isTemporary ? Math.max(1, durationDays) : undefined,
+      isTemporary ? endPreview : undefined,
       isPaused,
-      pausedUntil
+      isPaused ? pausePreview : undefined
     );
     onOpenChange(false);
   };
 
   const toggleDay = (dayId: number) => {
-    setSelectedDays((prev) => {
-      if (prev.includes(dayId)) {
-        return prev.filter((id) => id !== dayId);
-      } else {
-        return [...prev, dayId];
-      }
-    });
-  };
-
-  const toggleAllDays = () => {
-    if (selectedDays.length === 7) {
-      // If all days are selected, deselect all
-      setSelectedDays([]);
-    } else {
-      // If not all days are selected, select all
-      setSelectedDays([0, 1, 2, 3, 4, 5, 6]);
-    }
+    setSelectedDays((current) =>
+      current.includes(dayId)
+        ? current.filter((id) => id !== dayId)
+        : [...current, dayId]
+    );
+    setError("");
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(isOpen) => {
-        onOpenChange(isOpen);
-      }}
-    >
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[92vh] max-w-lg overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{habit ? "Edit Habit" : "Add New Habit"}</DialogTitle>
+          <DialogTitle>{habit ? "Edit habit" : "New habit"}</DialogTitle>
+          <DialogDescription>
+            Keep it small enough to do on a bad day.
+          </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="habit-name"
+              className="text-sm font-medium text-foreground"
+            >
+              Name
+            </label>
             <Input
-              placeholder="Enter habit name"
+              id="habit-name"
+              placeholder="e.g. Read 10 pages"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              maxLength={80}
+              onChange={(event) => {
+                setName(event.target.value);
+                setError("");
+              }}
               autoFocus
             />
-            {error && <p className="text-sm text-red-500 mt-1">{error}</p>}
+            {error && (
+              <p className="text-xs font-medium text-destructive">{error}</p>
+            )}
           </div>
 
-          <div>
+          <div className="space-y-1.5">
+            <label
+              htmlFor="habit-description"
+              className="text-sm font-medium text-foreground"
+            >
+              Description <span className="text-muted-foreground">(optional)</span>
+            </label>
             <Textarea
-              placeholder="Description (optional)"
+              id="habit-description"
+              placeholder="Why does this matter?"
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={3}
+              onChange={(event) => setDescription(event.target.value)}
+              rows={2}
             />
           </div>
 
           <ColorPicker selectedColor={color} onColorChange={setColor} />
 
-          {/* Temporary habit options */}
-          <div className="space-y-3">
-            <div className="flex items-center space-x-2">
-              <Checkbox
-                id="temporary-habit"
-                checked={isTemporary}
-                onCheckedChange={(checked) => setIsTemporary(!!checked)}
-              />
-              <label
-                htmlFor="temporary-habit"
-                className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-              >
-                Make this a temporary habit
-              </label>
+          <div className="rounded-xl border border-border p-3">
+            <div className="flex items-center gap-2">
+              <Repeat className="h-3.5 w-3.5 text-muted-foreground" />
+              <p className="text-sm font-medium text-foreground">Schedule</p>
             </div>
-
-            {isTemporary && (
-              <div className="space-y-2 ml-6">
-                <p className="text-sm text-muted-foreground">
-                  Duration (in days):
-                </p>
-                <Input
-                  type="number"
-                  min="1"
-                  value={durationDays}
-                  onChange={(e) => setDurationDays(Math.max(1, Number(e.target.value)))}
-                  className="w-32"
-                />
-              </div>
-            )}
-          </div>
-
-          {/* Paused habit options */}
-          <div className="space-y-3">
-            <div className="flex items-center space-x-2">
+            <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
               <Checkbox
-                id="paused-habit"
-                checked={isPaused}
-                onCheckedChange={(checked) => setIsPaused(!!checked)}
-              />
-              <label
-                htmlFor="paused-habit"
-                className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-              >
-                Pause this habit initially
-              </label>
-            </div>
-
-            {isPaused && (
-              <div className="space-y-2 ml-6">
-                <p className="text-sm text-muted-foreground">
-                  Pause duration (in days):
-                </p>
-                <Input
-                  type="number"
-                  min="1"
-                  value={pauseDays}
-                  onChange={(e) => setPauseDays(Math.max(1, Number(e.target.value)))}
-                  className="w-32"
-                />
-              </div>
-            )}
-          </div>
-
-          {/* Day-specific options */}
-          <div className="space-y-3">
-            <div className="flex items-center space-x-2">
-              <Checkbox
-                id="day-specific"
                 checked={isDaySpecific}
-                onCheckedChange={(checked) => setIsDaySpecific(!!checked)}
+                onCheckedChange={(checked) => {
+                  setIsDaySpecific(Boolean(checked));
+                  if (!checked) setSelectedDays([]);
+                }}
               />
-              <label
-                htmlFor="day-specific"
-                className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-              >
-                Make this habit day-specific
-              </label>
-            </div>
+              Only on specific days
+            </label>
 
             {isDaySpecific && (
-              <div className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <p className="text-sm text-muted-foreground">
-                    Select the days when this habit should be tracked:
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={toggleAllDays}
-                  >
-                    {selectedDays.length === 7 ? "Deselect All" : "Select All"}
-                  </Button>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {daysOfWeek.map((day) => (
-                    <div key={day.id} className="flex items-center space-x-2">
-                      <Checkbox
-                        id={`day-${day.id}`}
-                        checked={selectedDays.includes(day.id)}
-                        onCheckedChange={() => toggleDay(day.id)}
-                      />
-                      <label
-                        htmlFor={`day-${day.id}`}
-                        className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+              <div className="mt-3 space-y-2">
+                <div className="grid grid-cols-7 gap-1">
+                  {DAYS.map((day) => {
+                    const selected = selectedDays.includes(day.id);
+                    return (
+                      <button
+                        key={day.id}
+                        type="button"
+                        title={day.long}
+                        aria-pressed={selected}
+                        onClick={() => toggleDay(day.id)}
+                        className={`rounded-lg border py-1.5 text-[10px] font-medium transition-colors ${
+                          selected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border text-muted-foreground hover:text-foreground"
+                        }`}
                       >
-                        {day.name}
-                      </label>
-                    </div>
-                  ))}
+                        {day.short}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedDays(
+                        selectedDays.length === 7
+                          ? []
+                          : [0, 1, 2, 3, 4, 5, 6]
+                      )
+                    }
+                    className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                  >
+                    {selectedDays.length === 7 ? "Clear days" : "Select all"}
+                  </button>
                 </div>
               </div>
             )}
           </div>
 
-          <div className="flex justify-end space-x-2">
+          <div className="rounded-xl border border-border p-3">
+            <div className="flex items-center gap-2">
+              <CalendarClock className="h-3.5 w-3.5 text-muted-foreground" />
+              <p className="text-sm font-medium text-foreground">Duration</p>
+            </div>
+            <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+              <Checkbox
+                checked={isTemporary}
+                onCheckedChange={(checked) => setIsTemporary(Boolean(checked))}
+              />
+              Make this a temporary habit
+            </label>
+
+            {isTemporary && (
+              <div className="mt-3 flex items-center gap-2">
+                <Input
+                  type="number"
+                  min={1}
+                  max={3650}
+                  value={durationDays}
+                  onChange={(event) =>
+                    setDurationDays(
+                      Math.max(1, Math.min(3650, Number(event.target.value)))
+                    )
+                  }
+                  className="h-8 w-24 text-xs"
+                  aria-label="Duration in days"
+                />
+                <span className="text-xs text-muted-foreground">
+                  days, ending {formatLocalDate(endPreview, "MMM d, yyyy")}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-border p-3">
+            <div className="flex items-center gap-2">
+              <PauseCircle className="h-3.5 w-3.5 text-muted-foreground" />
+              <p className="text-sm font-medium text-foreground">Pause</p>
+            </div>
+            <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+              <Checkbox
+                checked={isPaused}
+                onCheckedChange={(checked) => setIsPaused(Boolean(checked))}
+              />
+              Pause this habit
+            </label>
+
+            {isPaused && (
+              <div className="mt-3 flex items-center gap-2">
+                <Input
+                  type="number"
+                  min={1}
+                  max={3650}
+                  value={pauseDays}
+                  onChange={(event) =>
+                    setPauseDays(
+                      Math.max(1, Math.min(3650, Number(event.target.value)))
+                    )
+                  }
+                  className="h-8 w-24 text-xs"
+                  aria-label="Pause duration in days"
+                />
+                <span className="text-xs text-muted-foreground">
+                  days, until {formatLocalDate(pausePreview, "MMM d, yyyy")}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
             <Button
               type="button"
               variant="outline"
@@ -334,8 +338,8 @@ const HabitModal: React.FC<HabitModalProps> = ({
             >
               Cancel
             </Button>
-            <Button type="submit">{habit ? "Update" : "Add"}</Button>
-          </div>
+            <Button type="submit">{habit ? "Save changes" : "Create habit"}</Button>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

@@ -9,6 +9,12 @@ import {
   formatDateForDisplay,
   isDateInRange,
   getWeekDays,
+  parseLocalDate,
+  toLocalDateString,
+  addLocalDays,
+  diffDays,
+  formatLocalDate,
+  toStoredLocalDate,
   Habit,
   Completion,
 } from '../utils/dateUtils';
@@ -321,5 +327,53 @@ describe('dateUtils - getWeekDays', () => {
       const diff = result[i].getTime() - result[i - 1].getTime();
       expect(diff).toBe(24 * 60 * 60 * 1000); // One day in milliseconds
     }
+  });
+});
+
+describe('dateUtils - local date helpers', () => {
+  it('parses YYYY-MM-DD as local midnight, not UTC', () => {
+    const parsed = parseLocalDate('2026-11-26');
+    expect(parsed.getFullYear()).toBe(2026);
+    expect(parsed.getMonth()).toBe(10);
+    expect(parsed.getDate()).toBe(26);
+    expect(parsed.getHours()).toBe(0);
+    expect(parsed.getMinutes()).toBe(0);
+  });
+
+  it('formats a Date as a local YYYY-MM-DD string', () => {
+    expect(toLocalDateString(new Date(2026, 10, 26))).toBe('2026-11-26');
+    expect(toLocalDateString(new Date(2027, 0, 9))).toBe('2027-01-09');
+  });
+
+  it('adds days across month and year boundaries', () => {
+    expect(addLocalDays('2026-11-26', 44)).toBe('2027-01-09');
+    expect(addLocalDays('2026-11-26', -1)).toBe('2026-11-25');
+    expect(addLocalDays('2024-02-28', 1)).toBe('2024-02-29');
+    expect(addLocalDays('2025-02-28', 1)).toBe('2025-03-01');
+  });
+
+  it('computes exact calendar day differences', () => {
+    expect(diffDays('2027-01-09', '2026-11-26')).toBe(44);
+    expect(diffDays('2026-11-26', '2026-11-26')).toBe(0);
+    expect(diffDays('2026-11-25', '2026-11-26')).toBe(-1);
+  });
+
+  it('keeps day differences exact across DST transitions', () => {
+    expect(diffDays('2026-03-09', '2026-03-07')).toBe(2);
+    expect(diffDays('2026-11-02', '2026-10-31')).toBe(2);
+  });
+
+  it('formats local dates without shifting a day', () => {
+    expect(formatLocalDate('2026-11-26', 'MMM d, yyyy')).toBe('Nov 26, 2026');
+    expect(formatLocalDate('2027-01-09', 'MMM d')).toBe('Jan 9');
+  });
+
+  it('normalises stored date-only values and rejects invalid ones', () => {
+    expect(toStoredLocalDate('2026-11-26')).toBe('2026-11-26');
+    expect(toStoredLocalDate('2026-11-26T18:30:00.000Z')).toMatch(
+      /^\d{4}-\d{2}-\d{2}$/
+    );
+    expect(toStoredLocalDate(undefined)).toBeUndefined();
+    expect(toStoredLocalDate('not-a-date')).toBeUndefined();
   });
 });

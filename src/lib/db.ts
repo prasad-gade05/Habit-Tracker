@@ -1,18 +1,17 @@
 import Dexie, { type EntityTable } from "dexie";
-import { Habit, Completion } from "../utils/dateUtils";
+import { Completion, Habit } from "../utils/dateUtils";
+import { Goal } from "../utils/goalUtils";
+import { backupSchema } from "./backupSchema";
 
 interface HabitRecord extends Habit {
   id: string;
   description?: string;
-  daysOfWeek?: number[]; // Array of day numbers (0-6) where 0 is Sunday
-  // New fields for temporary habits
+  daysOfWeek?: number[];
   isTemporary?: boolean;
   durationDays?: number;
   endDate?: string;
-  // New fields for soft-deleted habits
   isDeleted?: boolean;
   deletedAt?: string;
-  // New fields for paused habits
   isPaused?: boolean;
   pausedUntil?: string;
 }
@@ -21,22 +20,40 @@ interface CompletionRecord extends Completion {
   id: string;
 }
 
+type GoalRecord = Goal;
+
+export interface ExportPayload {
+  version: number;
+  exportedAt: string;
+  habits: HabitRecord[];
+  completions: CompletionRecord[];
+  goals: GoalRecord[];
+}
+
+export interface ImportSummary {
+  habits: number;
+  completions: number;
+  goals: number;
+}
+
 class HabitTrackerDB extends Dexie {
   habits: EntityTable<HabitRecord, "id">;
   completions: EntityTable<CompletionRecord, "id">;
+  goals: EntityTable<GoalRecord, "id">;
 
   constructor() {
     super("HabitTrackerDB");
 
-    // Handle potential version conflicts by deleting the database and recreating it
     this.on("versionchange", (event) => {
       console.log("Database version change detected", event);
     });
 
-    // Updated schema to version 4 to include new fields for temporary, deleted, and paused habits
-    this.version(4).stores({
-      habits: "id, name, description, color, createdAt, daysOfWeek, isTemporary, durationDays, endDate, isDeleted, deletedAt, isPaused, pausedUntil",
-      completions: "id, habitId, date, [habitId+date]", // Composite index for faster queries
+    // v5 adds goals while preserving all v4 habits/completions.
+    this.version(5).stores({
+      habits:
+        "id, name, description, color, createdAt, daysOfWeek, isTemporary, durationDays, endDate, isDeleted, deletedAt, isPaused, pausedUntil",
+      completions: "id, habitId, date, [habitId+date]",
+      goals: "id, name, startDate, endDate, createdAt, updatedAt",
     });
 
     this.habits = this.table("habits") as EntityTable<HabitRecord, "id">;
@@ -44,9 +61,9 @@ class HabitTrackerDB extends Dexie {
       CompletionRecord,
       "id"
     >;
+    this.goals = this.table("goals") as EntityTable<GoalRecord, "id">;
   }
 
-  // Habit methods
   async addHabit(
     name: string,
     description?: string,
@@ -58,27 +75,23 @@ class HabitTrackerDB extends Dexie {
     isPaused?: boolean,
     pausedUntil?: string
   ): Promise<string> {
-    try {
-      const id = await this.habits.add({
-        id: crypto.randomUUID(),
-        name,
-        description,
-        color,
-        daysOfWeek:
-          daysOfWeek && daysOfWeek.length > 0 ? daysOfWeek : undefined, // Only store daysOfWeek if specified
-        createdAt: new Date().toISOString(),
-        isTemporary,
-        durationDays,
-        endDate,
-        isDeleted: false, // New habits are not deleted by default
-        isPaused,
-        pausedUntil,
-      });
-      return id as string;
-    } catch (error) {
-      console.error("Error adding habit:", error);
-      throw error;
-    }
+    const id = crypto.randomUUID();
+    await this.habits.add({
+      id,
+      name,
+      description,
+      color,
+      daysOfWeek:
+        daysOfWeek && daysOfWeek.length > 0 ? daysOfWeek : undefined,
+      createdAt: new Date().toISOString(),
+      isTemporary,
+      durationDays,
+      endDate,
+      isDeleted: false,
+      isPaused,
+      pausedUntil,
+    });
+    return id;
   }
 
   async getAllHabits(): Promise<HabitRecord[]> {
@@ -86,11 +99,11 @@ class HabitTrackerDB extends Dexie {
   }
 
   async getAllActiveHabits(): Promise<HabitRecord[]> {
-    return await this.habits.filter(habit => !habit.isDeleted).toArray();
+    return await this.habits.filter((habit) => !habit.isDeleted).toArray();
   }
 
   async getAllDeletedHabits(): Promise<HabitRecord[]> {
-    return await this.habits.filter(habit => habit.isDeleted).toArray();
+    return await this.habits.filter((habit) => Boolean(habit.isDeleted)).toArray();
   }
 
   async updateHabit(
@@ -109,7 +122,8 @@ class HabitTrackerDB extends Dexie {
       name,
       description,
       color,
-      daysOfWeek: daysOfWeek && daysOfWeek.length > 0 ? daysOfWeek : undefined,
+      daysOfWeek:
+        daysOfWeek && daysOfWeek.length > 0 ? daysOfWeek : undefined,
       isTemporary,
       durationDays,
       endDate,
@@ -133,11 +147,26 @@ class HabitTrackerDB extends Dexie {
   }
 
   async deleteHabitPermanently(id: string): Promise<void> {
-    // Delete the habit and all its completions
-    await this.transaction("rw", this.habits, this.completions, async () => {
-      await this.habits.delete(id);
-      await this.completions.where("habitId").equals(id).delete();
-    });
+    await this.transaction(
+      "rw",
+      this.habits,
+      this.completions,
+      this.goals,
+      async () => {
+        await this.habits.delete(id);
+        await this.completions.where("habitId").equals(id).delete();
+
+        const goals = await this.goals.toArray();
+        for (const goal of goals) {
+          if (goal.habitIds.includes(id)) {
+            await this.goals.update(goal.id, {
+              habitIds: goal.habitIds.filter((habitId) => habitId !== id),
+              updatedAt: new Date().toISOString(),
+            });
+          }
+        }
+      }
+    );
   }
 
   async pauseHabit(id: string, pausedUntil: string): Promise<void> {
@@ -154,31 +183,26 @@ class HabitTrackerDB extends Dexie {
     });
   }
 
-  // Completion methods
   async addCompletion(habitId: string, date: string): Promise<string> {
-    // Check if completion already exists
     const existing = await this.completions.where({ habitId, date }).first();
     if (existing) {
       return existing.id;
     }
 
-    const id = await this.completions.add({
-      id: crypto.randomUUID(),
-      habitId,
-      date,
-    });
-    return id as string;
+    const id = crypto.randomUUID();
+    await this.completions.add({ id, habitId, date });
+    return id;
   }
 
-  async getAllCompletions(): Promise<Completion[]> {
+  async getAllCompletions(): Promise<CompletionRecord[]> {
     return await this.completions.toArray();
   }
 
-  async getCompletionsForDate(date: string): Promise<Completion[]> {
+  async getCompletionsForDate(date: string): Promise<CompletionRecord[]> {
     return await this.completions.where("date").equals(date).toArray();
   }
 
-  async getCompletionsForHabit(habitId: string): Promise<Completion[]> {
+  async getCompletionsForHabit(habitId: string): Promise<CompletionRecord[]> {
     return await this.completions.where("habitId").equals(habitId).toArray();
   }
 
@@ -186,90 +210,165 @@ class HabitTrackerDB extends Dexie {
     await this.completions.where({ habitId, date }).delete();
   }
 
-  async deleteAllData(): Promise<void> {
-    await this.transaction("rw", this.habits, this.completions, async () => {
-      await this.habits.clear();
-      await this.completions.clear();
-    });
+  async getAllGoals(): Promise<GoalRecord[]> {
+    return await this.goals.toArray();
   }
 
-  async exportData(): Promise<{
-    habits: HabitRecord[];
-    completions: Completion[];
-  }> {
-    const habits = await this.getAllHabits();
-    const completions = await this.getAllCompletions();
-    return { habits, completions };
+  async addGoal(
+    input: Omit<Goal, "id" | "createdAt" | "updatedAt">
+  ): Promise<GoalRecord> {
+    const now = new Date().toISOString();
+    const goal: GoalRecord = {
+      ...input,
+      id: crypto.randomUUID(),
+      createdAt: now,
+      updatedAt: now,
+    };
+    await this.goals.add(goal);
+    return goal;
   }
 
-  async importData(data: {
-    habits: HabitRecord[];
-    completions: Completion[];
-  }): Promise<void> {
-    await this.transaction("rw", this.habits, this.completions, async () => {
-      await this.habits.clear();
-      await this.completions.clear();
-
-      if (data.habits?.length) {
-        await this.habits.bulkAdd(
-          data.habits.map((habit) => ({
-            ...habit,
-            id: habit.id || crypto.randomUUID(),
-          }))
-        );
-      }
-
-      if (data.completions?.length) {
-        await this.completions.bulkAdd(
-          data.completions.map((completion) => ({
-            ...completion,
-            id: completion.id || crypto.randomUUID(),
-          }))
-        );
-      }
-    });
-  }
-
-  // Utility method to reset the database
-  async resetDatabase(): Promise<void> {
-    try {
-      await this.delete();
-      // Recreate the database instance
-      const newDb = new HabitTrackerDB();
-      this.habits = newDb.habits;
-      this.completions = newDb.completions;
-    } catch (error) {
-      console.error("Error resetting database:", error);
-      throw error;
+  async updateGoal(
+    id: string,
+    patch: Partial<Omit<Goal, "id" | "createdAt">>
+  ): Promise<GoalRecord> {
+    const existing = await this.goals.get(id);
+    if (!existing) {
+      throw new Error("Goal not found");
     }
+    const updated: GoalRecord = {
+      ...existing,
+      ...patch,
+      id,
+      updatedAt: new Date().toISOString(),
+    };
+    await this.goals.put(updated);
+    return updated;
+  }
+
+  async deleteGoal(id: string): Promise<void> {
+    await this.goals.delete(id);
+  }
+
+  async deleteAllData(): Promise<void> {
+    await this.transaction(
+      "rw",
+      this.habits,
+      this.completions,
+      this.goals,
+      async () => {
+        await this.habits.clear();
+        await this.completions.clear();
+        await this.goals.clear();
+      }
+    );
+  }
+
+  async exportData(): Promise<ExportPayload> {
+    const [habits, completions, goals] = await Promise.all([
+      this.getAllHabits(),
+      this.getAllCompletions(),
+      this.getAllGoals(),
+    ]);
+    return {
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      habits,
+      completions,
+      goals,
+    };
+  }
+
+  async importData(data: unknown): Promise<ImportSummary> {
+    const parsed = backupSchema.safeParse(data);
+    if (!parsed.success) {
+      const details = parsed.error.issues
+        .slice(0, 3)
+        .map((issue) => `${issue.path.join(".") || "backup"}: ${issue.message}`)
+        .join("; ");
+      throw new Error(`Invalid backup file. ${details}`);
+    }
+
+    const now = new Date().toISOString();
+    const habitIds = new Set<string>();
+    const habits: HabitRecord[] = parsed.data.habits.map((habit) => {
+      const id = habit.id || crypto.randomUUID();
+      habitIds.add(id);
+      return {
+        ...habit,
+        id,
+        name: habit.name.trim(),
+        createdAt: habit.createdAt || now,
+        isDeleted: habit.isDeleted ?? false,
+      };
+    });
+
+    const seenCompletions = new Set<string>();
+    const completions: CompletionRecord[] = [];
+    for (const completion of parsed.data.completions) {
+      const habitId = completion.habitId;
+      const date = completion.date;
+      if (!habitId || !date) continue;
+      if (!habitIds.has(habitId)) continue;
+      const key = `${habitId}|${date}`;
+      if (seenCompletions.has(key)) continue;
+      seenCompletions.add(key);
+      completions.push({
+        id: completion.id || crypto.randomUUID(),
+        habitId,
+        date,
+      });
+    }
+
+    const goals: GoalRecord[] = [];
+    for (const goal of parsed.data.goals) {
+      const startDate = goal.startDate;
+      const endDate = goal.endDate;
+      if (!startDate || !endDate) continue;
+      const linkedIds = goal.habitIds ?? [];
+      goals.push({
+        id: goal.id || crypto.randomUUID(),
+        name: goal.name.trim().slice(0, 60),
+        color: goal.color || "#3B82F6",
+        startDate,
+        endDate,
+        habitIds: [
+          ...new Set(linkedIds.filter((habitId) => habitIds.has(habitId))),
+        ],
+        createdAt: goal.createdAt || now,
+        updatedAt: goal.updatedAt || now,
+      });
+    }
+
+    await this.transaction(
+      "rw",
+      this.habits,
+      this.completions,
+      this.goals,
+      async () => {
+        await this.habits.clear();
+        await this.completions.clear();
+        await this.goals.clear();
+        if (habits.length > 0) await this.habits.bulkAdd(habits);
+        if (completions.length > 0) await this.completions.bulkAdd(completions);
+        if (goals.length > 0) await this.goals.bulkAdd(goals);
+      }
+    );
+
+    return {
+      habits: habits.length,
+      completions: completions.length,
+      goals: goals.length,
+    };
+  }
+
+  async resetDatabase(): Promise<void> {
+    await this.deleteAllData();
   }
 }
 
-// Create a function to safely initialize the database
-const initializeDB = async (): Promise<HabitTrackerDB> => {
-  try {
-    const db = new HabitTrackerDB();
-    // Test the connection
-    await db.habits.count();
-    return db;
-  } catch (error) {
-    console.error("Error initializing database:", error);
-    // If there's a version conflict, delete and recreate the database
-    try {
-      await Dexie.delete("HabitTrackerDB");
-      const db = new HabitTrackerDB();
-      return db;
-    } catch (retryError) {
-      console.error("Error reinitializing database:", retryError);
-      throw retryError;
-    }
-  }
-};
-
-// Export the database instance
 export const db = new HabitTrackerDB();
 
-// Export the reset function for testing
 export const resetDatabase = async (): Promise<void> => {
   await db.resetDatabase();
 };

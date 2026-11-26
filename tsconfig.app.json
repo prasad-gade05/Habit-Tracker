@@ -26,5 +26,10 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": [
+    "src/components-backup",
+    "src/pages-backup",
+    "src/components/LeftSidebar.tsx"
+  ]
 }

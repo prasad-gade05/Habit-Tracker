@@ -25,12 +25,14 @@ describe('utils - cn (className utility)', () => {
   });
 
   it('should handle conditional classes with false', () => {
-    const result = cn('base-class', false && 'conditional-class');
+    const condition = false;
+    const result = cn('base-class', condition && 'conditional-class');
     expect(result).toBe('base-class');
   });
 
   it('should handle conditional classes with true', () => {
-    const result = cn('base-class', true && 'conditional-class');
+    const condition = true;
+    const result = cn('base-class', condition && 'conditional-class');
     expect(result).toContain('base-class');
     expect(result).toContain('conditional-class');
   });
