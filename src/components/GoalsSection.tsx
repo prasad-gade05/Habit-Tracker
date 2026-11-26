@@ -490,7 +490,7 @@ const GoalsSection: React.FC = () => {
           No {filter === "all" ? "" : filter} goals right now.
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 justify-items-center sm:grid-cols-2 lg:grid-cols-3">
           {visibleGoals.map((goal) => {
             const metrics = metricsByGoal.get(goal.id);
             if (!metrics) return null;

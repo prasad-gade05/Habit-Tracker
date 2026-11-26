@@ -41,3 +41,9 @@
 - `getGoalTotalDays` is inclusive (`diffDays + 1`), so Nov 26 → Jan 9 spans 45 days.
 - All local-timezone date shifts centralized in `src/utils/dateUtils.ts`; no `toISOString().split("T")[0]` or `new Date("YYYY-MM-DD")` in app paths.
 - Tests cover boundary days-of-week schedules (Mondays-only habit cells), completed/upcoming reference dates, weekly rhythm with no data, pairings sorted by rate with limit, and backup schema validation (legacy defaults, invalid dates, backwards goals).
+
+## UI Polish (post-images review)
+- Header made minimal: removed eyebrow ("LOCAL-FIRST HABIT TRACKING"), removed long description paragraph, kept short subtitle + title + Today pill.
+- Main container widened from `max-w-6xl` to `max-w-7xl` (both header and main) to reduce empty side margins on desktop.
+- Goals section grid changed from `xl:grid-cols-2` to `sm:grid-cols-2 lg:grid-cols-3` + `justify-items-center` so goal cards center in their cells instead of stranding on the left.
+- Settings outer grid removed `items-start` (restores default `stretch`) so the "Deleted habits" card stretches to match the taller "Danger zone" card in the same row, eliminating the gap below it.

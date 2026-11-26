@@ -90,19 +90,14 @@ const SinglePageApp: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="mx-auto max-w-6xl px-4 pb-7 pt-8 sm:px-6 sm:pb-9 sm:pt-10">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+      <header className="mx-auto max-w-7xl px-4 pb-6 pt-8 sm:px-6 sm:pb-8 sm:pt-10">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              Local-first habit tracking
-            </div>
-            <h1 className="mt-2 max-w-2xl text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+            <h1 className="mt-1 max-w-3xl text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
               Build the day, one check at a time.
             </h1>
-            <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-              Your habits, goals, and history stay in this browser. No account,
-              no sync, no noise.
+            <p className="mt-1 max-w-lg text-sm text-muted-foreground">
+              Your habits and history stay in this browser.
             </p>
           </div>
           <div className="flex w-fit items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-sm">
@@ -164,7 +159,7 @@ const SinglePageApp: React.FC = () => {
         </div>
       </nav>
 
-      <main className="mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-6 sm:pt-10">
+      <main className="mx-auto max-w-7xl px-4 pb-16 pt-8 sm:px-6 sm:pt-10">
         {error && (
           <div className="mb-6 rounded-xl border border-destructive/25 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {error}

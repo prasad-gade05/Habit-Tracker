@@ -116,7 +116,7 @@ const SettingsSection: React.FC = () => {
         description="Choose how the app looks, recover deleted habits, and keep a backup of everything stored in this browser."
       />
 
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="space-y-4">
           <div className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
             <h3 className="flex items-center gap-2 text-base font-semibold text-foreground">
